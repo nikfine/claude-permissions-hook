@@ -28,7 +28,6 @@ Summary over 66 transcripts (23–25.11.2026, 2525 Bash/PowerShell calls):
 
 - **Rust, a single binary**, Windows / Linux / macOS. The hook is called on every call, so cold start matters
   (currently the node guard: 260–750 ms per call).
-- **For the author only for now**, not a public product.
 - **Parsing with a parser** (tree-sitter: bash, PowerShell). Heredoc body, string literals, `--help` are data, not
   actions. Nested `bash -c "..."`, `powershell -Command "..."`, `wsl ... sh -c '...'` are parsed recursively.
 - **Guard rules apply to parts**, not to the string. Behavior: parity with the old guard, except

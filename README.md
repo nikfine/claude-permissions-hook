@@ -168,3 +168,7 @@ cargo test
 - Design notes are in [docs/](docs/): [initial decisions](docs/design/initial-decisions.md),
   [command model](docs/design/command-model.md), [rules](docs/design/rules.md),
   [shadow mode review](docs/design/shadow-review.md).
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,86 @@
+# claude-permissions-hook: the hook's own rules, checked before Claude's settings and winning over them.
+#
+# Order for each part of a command: deny here → deny in Claude settings → ask here → ask in Claude settings →
+# allow here → allow in Claude settings. Patterns use Claude's syntax without the tool name and apply to Bash and
+# PowerShell alike. `allow` here cannot override `deny`/`ask` in Claude settings: Claude applies those itself.
+#
+# Nested patterns: `docker * (bash /opt/*)` matches `bash /opt/…` only inside docker, `docker * (*)` anything inside.
+# A plain `docker *` allows only docker itself, the command inside is checked separately. Works for docker and compose.
+#
+# This is the built-in default. To change it, put a full copy in config.toml in the hook's data directory
+# ($CLAUDE_PERMISSIONS_HOOK_HOME, otherwise %LOCALAPPDATA%\claude-permissions-hook\data on Windows):
+# `claude-permissions-hook --print-default-config`. A file there replaces this default entirely; a missing or
+# broken file means this default.
+
+# System wipe.
+deny = [
+  "format *:*",
+  "diskpart*",
+  "bcdedit*",
+  "mkfs*",
+  "reg delete *",
+  "vssadmin delete *",
+  "cipher /w*",
+  "shutdown*",
+  "stop-computer*",
+  "restart-computer*",
+  "format-volume*",
+  "clear-disk*",
+  "initialize-disk*",
+  "remove-partition*",
+  "wsl --unregister*",
+  "dd *of=/dev/*",
+  'dd *of=\\.\*',
+  "docker system prune*",
+  "docker volume rm*",
+  "docker volume prune*",
+  "docker compose down*-v*",
+  "docker-compose down*-v*",
+]
+
+# Writes to remote state and destructive local git, whatever the allow lists say.
+ask = [
+  "git push*",
+  "git reset --hard*",
+  "git clean *",
+  "git checkout -- *",
+  "git restore*",
+  "git stash drop*",
+  "git stash clear*",
+  "git branch -D*",
+  "git worktree remove*",
+  # gh api writes: any method flag, request fields, a body, a GraphQL mutation.
+  "gh api *-X *",
+  "gh api *--method*",
+  "gh api *-f *",
+  "gh api *--field*",
+  "gh api *--raw-field*",
+  "gh api *--input*",
+  "gh api graphql *mutation*",
+  "gh workflow run*",
+  "gh release create*",
+  "gh release edit*",
+  "gh release delete*",
+  "gh release upload*",
+  "gh pr merge*",
+  "gh pr close*",
+  "gh repo delete*",
+  "docker compose rm*",
+]
+
+# Read-only PowerShell pipeline cmdlets. Not ForEach-Object: `% Delete` calls a method on every object.
+allow = [
+  "Select-Object *",
+  "Select-String *",
+  "Where-Object *",
+  "Sort-Object *",
+  "Measure-Object *",
+  "Out-String *",
+  "Format-Table *",
+  "Format-List *",
+  "ConvertFrom-Json *",
+  "ConvertTo-Json *",
+  "Get-Date *",
+  "Start-Sleep *",
+  "Test-Path *",
+]

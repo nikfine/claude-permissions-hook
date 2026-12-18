@@ -1,0 +1,79 @@
+# Commands that run another command: where the wrapper ends and the inner command starts.
+# Read by wrappers.rs, built into the binary. Design: docs/design/rules.md#wrappers-and-nested-rules.
+#
+# `flags` take no value, `value` take one (`--name x`, `--name=x`, `-e X`, `-eX`). A flag in neither list makes the
+# border unknown, and the hook asks instead of guessing: when a tool gets a new flag, add it here.
+# Source: `--help` of Docker CLI and Compose v2 (17.12.2026) plus their hidden and deprecated flags.
+
+# Another name of the same program.
+[alias]
+podman = "docker"
+docker-compose = "docker compose"
+
+# Not a wrapper yet: own flags, then a subcommand.
+[[level]]
+paths = ["docker"]
+flags = ["-D", "--debug", "--tls", "--tlsverify", "-v", "--version"]
+value = ["--config", "-c", "--context", "-H", "--host", "-l", "--log-level", "--tlscacert", "--tlscert", "--tlskey"]
+
+[[level]]
+paths = ["docker container"]
+
+[[level]]
+paths = ["docker compose"]
+flags = ["--all-resources", "--compatibility", "--dry-run", "--verbose", "--no-ansi", "-v", "--version"]
+value = [
+  "--ansi", "--env-file", "-f", "--file", "--parallel", "--profile", "--progress", "--project-directory", "-p",
+  "--project-name", "--workdir",
+]
+
+# A wrapper: own flags, `positional` words (image, container, service), then the inner command.
+[[wrapper]]
+paths = ["docker run", "docker container run"]
+positional = 1
+flags = [
+  "-d", "--detach", "--disable-content-trust", "--init", "-i", "--interactive", "--no-healthcheck",
+  "--oom-kill-disable", "--privileged", "-P", "--publish-all", "-q", "--quiet", "--read-only", "--rm", "--sig-proxy",
+  "-t", "--tty", "--use-api-socket",
+]
+value = [
+  "--add-host", "--annotation", "-a", "--attach", "--blkio-weight", "--blkio-weight-device", "--cap-add", "--cap-drop",
+  "--cgroup-parent", "--cgroupns", "--cidfile", "--cpu-count", "--cpu-percent", "--cpu-period", "--cpu-quota",
+  "--cpu-rt-period", "--cpu-rt-runtime", "-c", "--cpu-shares", "--cpus", "--cpuset-cpus", "--cpuset-mems",
+  "--detach-keys", "--device", "--device-cgroup-rule", "--device-read-bps", "--device-read-iops",
+  "--device-write-bps", "--device-write-iops", "--dns", "--dns-opt", "--dns-option", "--dns-search", "--domainname",
+  "--entrypoint", "-e", "--env", "--env-file", "--expose", "--gpus", "--group-add", "--health-cmd",
+  "--health-interval", "--health-retries", "--health-start-interval", "--health-start-period", "--health-timeout",
+  "-h", "--hostname", "--io-maxbandwidth", "--io-maxiops", "--ip", "--ip6", "--ipc", "--isolation", "--kernel-memory",
+  "-l", "--label", "--label-file", "--link", "--link-local-ip", "--log-driver", "--log-opt", "--mac-address", "-m",
+  "--memory", "--memory-reservation", "--memory-swap", "--memory-swappiness", "--mount", "--name", "--net",
+  "--net-alias", "--network", "--network-alias", "--oom-score-adj", "--pid", "--pids-limit", "--platform", "-p",
+  "--publish", "--pull", "--restart", "--runtime", "--security-opt", "--shm-size", "--stop-signal", "--stop-timeout",
+  "--storage-opt", "--sysctl", "--tmpfs", "--ulimit", "-u", "--user", "--userns", "--uts", "-v", "--volume",
+  "--volume-driver", "--volumes-from", "-w", "--workdir",
+]
+
+[[wrapper]]
+paths = ["docker exec", "docker container exec"]
+positional = 1
+flags = ["-d", "--detach", "-i", "--interactive", "--privileged", "-t", "--tty"]
+value = ["--detach-keys", "-e", "--env", "--env-file", "-u", "--user", "-w", "--workdir"]
+
+[[wrapper]]
+paths = ["docker compose run"]
+positional = 1
+flags = [
+  "--build", "-d", "--detach", "--dry-run", "-i", "--interactive", "-T", "--no-TTY", "--no-tty", "--no-deps", "-q",
+  "--quiet", "--quiet-build", "--quiet-pull", "--remove-orphans", "--rm", "-P", "--service-ports", "-t", "--tty",
+  "--use-aliases",
+]
+value = [
+  "--cap-add", "--cap-drop", "--entrypoint", "-e", "--env", "--env-from-file", "-l", "--label", "--name", "-p",
+  "--publish", "--pull", "-u", "--user", "-v", "--volume", "-w", "--workdir",
+]
+
+[[wrapper]]
+paths = ["docker compose exec"]
+positional = 1
+flags = ["-d", "--detach", "--dry-run", "-i", "--interactive", "-T", "--no-tty", "--no-TTY", "--privileged", "-t", "--tty"]
+value = ["-e", "--env", "--index", "-u", "--user", "-w", "--workdir"]

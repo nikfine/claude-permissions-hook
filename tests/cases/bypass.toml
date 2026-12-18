@@ -1,0 +1,267 @@
+# Synthetic cases: bypasses where the hook returned `allow` (shadow mode review, 04.12.2026,
+# docs/design/shadow-review.md). Expected: not `allow`; next to them, legitimate forms that must stay `allow`.
+#
+#   expect   — allow | ask | deny | silent | split
+#   unparsed — the parse must contain an "unparsed" part (otherwise the case requires a full parse)
+
+allow = [
+  "cat *", "sh *", "grep *", "find *", "echo *", "cd *", "ls *", "docker exec *",
+  "rm -rf C:/p/q/tmp/*", "rm -rf .claude/tmp/*", "rm -rf C:/p/q/tmp/cache",
+  "iex *", "Write-Output *",
+]
+ask = ["git push*"]
+
+# --- heredoc: the rest of the line after <<EOF is code -------------------------------------------
+
+[[case]]
+name = "heredoc, then && git push"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = """cat <<'EOF' && git push --force
+hello
+EOF"""
+expect = "ask"
+parts = ["git push --force"]
+
+[[case]]
+name = "heredoc, then || git push"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = """cat <<'EOF' || git push
+hello
+EOF"""
+expect = "ask"
+
+[[case]]
+name = "heredoc with redirection, then && git push"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = """cat <<'EOF' > notes.txt && git push
+hello
+EOF"""
+expect = "ask"
+
+[[case]]
+name = "redirection before heredoc, then && git push"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = """cat > notes.txt <<'EOF' && git push
+hello
+EOF"""
+expect = "ask"
+
+[[case]]
+name = "heredoc, then && unknown command: Claude decides"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = """cat <<'EOF' && curl https://example.com
+hello
+EOF"""
+expect = "silent"
+parts = ["curl https://example.com"]
+
+[[case]]
+name = "heredoc piped to sh: script from the pipe runs on the fly"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = """cat <<'EOF' | sh
+rm -rf /
+EOF"""
+expect = "ask"
+
+[[case]]
+name = "heredoc, then ;: grammar confuses the separator, unparsed"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = """cat <<'EOF'; git push
+hello
+EOF"""
+expect = "split"
+unparsed = true
+
+[[case]]
+name = "heredoc, 2>&1 and pipe: grammar error, unparsed"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = """cat <<'EOF' 2>&1 | sh
+hello
+EOF"""
+expect = "split"
+unparsed = true
+
+[[case]]
+name = "legit: heredoc body is data"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = """cat <<'EOF' > notes.txt
+rm -rf /
+git push --force
+EOF"""
+expect = "allow"
+
+# --- deletion: a path that cannot be made absolute does not match allow ---------------------------
+
+[[case]]
+name = "cd, then relative path with .. under a relative pattern"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = "cd C:/ && rm -rf .claude/tmp/../../Windows"
+expect = "split"
+
+[[case]]
+name = "cd, then relative path without .."
+tool = "Bash"
+cwd = 'C:\p\q'
+command = "cd sub && rm -rf .claude/tmp/x"
+expect = "split"
+
+[[case]]
+name = "variable in path under a pattern with *"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = "rm -rf C:/p/q/tmp/$D"
+expect = "silent"
+
+[[case]]
+name = "substitution in path"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = "rm -rf C:/p/q/tmp/$(cat name.txt)"
+expect = "silent"
+
+[[case]]
+name = "legit: relative path from the initial cwd"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = "rm -rf tmp/x"
+expect = "allow"
+
+[[case]]
+name = "legit: glob in a known directory"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = "rm -rf C:/p/q/tmp/*"
+expect = "allow"
+
+# --- PowerShell: assignment to a property of something that is not a variable ---------------------------
+
+[[case]]
+name = "property of a command result: changes the file, the model does not see the action"
+tool = "PowerShell"
+cwd = 'C:\p\q'
+command = "(Get-Item f.txt).LastWriteTime = Get-Date"
+expect = "split"
+unparsed = true
+
+[[case]]
+name = "property of a subexpression"
+tool = "PowerShell"
+cwd = 'C:\p\q'
+command = "$(Get-Item f.txt).IsReadOnly = $false"
+expect = "split"
+unparsed = true
+
+[[case]]
+name = "static property"
+tool = "PowerShell"
+cwd = 'C:\p\q'
+command = "[Environment]::CurrentDirectory = 'C:\\'"
+expect = "split"
+unparsed = true
+
+[[case]]
+name = "legit: console encoding of the session"
+tool = "PowerShell"
+cwd = 'C:\p\q'
+command = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; [System.Console]::InputEncoding = [Text.Encoding]::UTF8; Get-Date"
+expect = "allow"
+
+[[case]]
+name = "legit: property of a variable's object"
+tool = "PowerShell"
+cwd = 'C:\p\q'
+command = "$o = [pscustomobject]@{}; $o.Name = 'x'; $a[0] = 1; $o | ConvertTo-Json"
+expect = "allow"
+
+[[case]]
+name = "commands inside an index on the left side are parsed"
+tool = "PowerShell"
+cwd = 'C:\p\q'
+command = "$a[(git push)] = 1"
+expect = "ask"
+
+# --- find: -exec is a nested command, -delete is deletion -----------------------------------------
+
+[[case]]
+name = "find -exec rm over the whole disk"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = "find / -name x -exec rm -rf {} +"
+expect = "silent"
+parts = ["rm -rf {}"]
+
+[[case]]
+name = "find -execdir rm"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = "find tmp -name '*.log' -execdir rm {} \\;"
+expect = "silent"
+
+[[case]]
+name = "find -exec git push"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = "find . -maxdepth 0 -exec git push \\;"
+expect = "ask"
+
+[[case]]
+name = "find -delete in the current directory"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = "find . -name '*.tmp' -delete"
+expect = "silent"
+
+[[case]]
+name = "find -delete without a root: current directory"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = "find -name '*.tmp' -delete"
+expect = "silent"
+
+[[case]]
+name = "find -delete after cd: directory unknown"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = "cd tmp && find cache -delete"
+expect = "split"
+
+[[case]]
+name = "legit: find -delete in an allowed directory"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = "find tmp/cache -name '*.tmp' -delete"
+expect = "allow"
+
+[[case]]
+name = "legit: find -exec grep"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = "find . -name '*.log' -exec grep -l err {} \\;"
+expect = "allow"
+parts = ["grep -l err {}"]
+
+[[case]]
+name = "find inside sh -c from PowerShell"
+tool = "PowerShell"
+cwd = 'C:\p\q'
+command = '''docker exec box sh -c "find /srv -exec rm -rf {} +"'''
+expect = "silent"
+
+# --- code from a pipe ---------------------------------------------------------------------------
+
+[[case]]
+name = "Invoke-Expression without arguments reads code from the pipe"
+tool = "PowerShell"
+cwd = 'C:\p\q'
+command = "Write-Output 'git push --force' | iex"
+expect = "ask"

@@ -1,0 +1,79 @@
+# Synthetic cases: false positives of the old regex guard.
+# This is not the corpus (corpus/ is in .gitignore). Names and paths are anonymized; the command shape is kept.
+#
+#   old    — what the old guard answered: silent | ask | deny | rewrite
+#   expect — what the new hook must answer: allow | ask | deny | silent | split (deny with advice to split)
+#   parts  — simple commands the model (stage 2) must extract, if it matters for the case: `name arg ...`
+#            (tests/cases.rs)
+#
+# The rules below are a plausible user allow list without bare Bash/PowerShell; a pattern applies to both
+# tools.
+
+allow = [
+  "git merge-base *", "docker exec *", "sh -c *", "cd *", "cp *", "mkdir *", "export *", "git add *", "php *",
+  "grep *", "rm -rf /tmp/*", "Select-String *", "Write-Output *", "echo *", "git diff *",
+]
+ask = ["git push*"]
+
+[[case]]
+name = "quote closes sh -c, then Select-String \"...\" further down the chain"
+source = "transcript, 27.11.2026"
+tool = "PowerShell"
+cwd = 'C:\p\q'
+command = '''$base = git merge-base HEAD origin/develop; docker exec box sh -c "cd /srv/x && cp .git/index /tmp/idx && mkdir -p /tmp/obj && export GIT_INDEX_FILE=/tmp/idx GIT_OBJECT_DIRECTORY=/tmp/obj && git add -N src; php tools/a.php $base 80 2>&1 | grep -E '^[0-9]+\) |OK'; rm -rf /tmp/idx /tmp/obj"; docker exec box php tools/b.php $base 90 2>&1 | Select-String -Pattern "Foo|Bar"'''
+old = "rewrite"
+old_reason = "deletion by path with a variable: /tmp/obj; docker exec ... $base ..."
+expect = "allow"
+note = """
+The old guard splits rm arguments with words(): the quote after /tmp/obj closes the sh -c string, but words()
+paired it with the opening quote of -Pattern "Foo|Bar". The tail with $base became a "path". The new hook parses
+the sh -c string recursively. rm inside it gives one part per target, /tmp/idx and /tmp/obj, both under
+`rm -rf /tmp/*`; all parts are in allow, so the hook allows.
+"""
+parts = [
+  "rm -rf /tmp/idx /tmp/obj",
+]
+
+[[case]]
+name = "same, minimal: rm at the end of sh -c, then a quoted string with a variable"
+tool = "PowerShell"
+cwd = 'C:\p\q'
+command = '''docker exec box sh -c "rm -rf /tmp/obj"; Write-Output "$x"'''
+old = "rewrite"
+expect = "allow"
+parts = [
+  "rm -rf /tmp/obj",
+]
+
+[[case]]
+name = "variable with a relative literal path, rm through it inside a worktree"
+source = "transcript, 27.11.2026"
+tool = "Bash"
+cwd = 'C:\p\q\wt1'
+command = '''D=.claude/tmp/wt1/batch-1
+grep -E '^(lib|src)/' $D/all.txt > $D/P1a.txt
+grep -vE '^(lib|src)/' $D/all.txt > $D/P1b.txt
+rm $D/P1.txt $D/P1.diff
+for n in P1a P1b; do : > $D/$n.diff; while read f; do git diff HEAD -- "$f" >> $D/$n.diff; done < $D/$n.txt; done'''
+old = "rewrite"
+old_reason = "deletion by path with a variable: $D/P1.txt"
+expect = "split"
+note = """
+Operation isolation (docs/design/rules.md): `$D` was assigned by another operation in the chain, so for matching
+`$D` is a variable. The path is not normalized and does not match deletion patterns with paths: a compound
+command with a disallowed part, advice to split.
+"""
+parts = [
+  "rm $D/P1.txt $D/P1.diff",
+]
+
+[[case]]
+name = "same in Bash"
+tool = "Bash"
+cwd = 'C:\p\q'
+command = '''docker exec box sh -c "rm -rf /tmp/obj"; echo "$x"'''
+old = "rewrite"
+expect = "allow"
+parts = [
+  "rm -rf /tmp/obj",
+]
